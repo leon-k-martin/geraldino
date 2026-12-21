@@ -1,448 +1,333 @@
-/* ── Geraldino Admin CMS ───────────────────── */
-/* Static CMS using GitHub API — no server needed */
+import { schemas } from './schema.js';
+import { changed, createForm, openEditor, listHeader, searchable, valuesOf } from './editor.js';
+import { readRelease, addCollections, saveRelease } from './release.js';
+import { today, updateCalendar, showMonths } from '../calendar.js';
+import { dateLabel, sortedDates, renderDates, readEvents } from './dates.js';
+import { groups, menuLinks, pageEditor, savePage } from './pages.js';
+import { signIn, publish, forgetToken } from './github.js';
+import { photosOf, uploadPhotos } from './photos.js';
+import { readLocal, saveLocal } from './local.js';
 
-const REPO_OWNER = 'leon-k-martin';
-const REPO_NAME  = 'geraldino';
-const BRANCH     = 'main';
-const API_BASE   = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`;
+const get = id => document.getElementById(id);
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const login = get('login');
+const dashboard = get('dashboard');
+const status = get('status');
+const sheet = get('sheet');
+const form = createForm('editor', update);
+const container = form.querySelector('.fields');
+const settings = get('settings');
+const search = get('search');
+const preview = get('preview');
+const frame = preview.querySelector('iframe');
+sheet.append(form);
+const browse = get('browse');
+const items = get('items');
+const tabs = document.querySelectorAll('[data-view]');
+let page, events, view, index, previewTimer;
 
-const CONTENT_FILES = [
-  { path: 'content/hallo.md', label: 'Startseite',    desc: 'Der Begrüßungstext und das Foto ganz oben' },
-  { path: 'content/musik.md', label: 'Musik',          desc: 'Der Text über den Spotify-Playern' },
-  { path: 'content/bio.md',   label: 'Über mich',      desc: 'Deine Biografie weiter unten auf der Seite' },
-];
+for (const button of document.querySelectorAll('[data-setting]')) {
+  const id = button.dataset.setting;
+  button.textContent = groups[id][0];
+  button.onclick = () => edit(id);
+}
 
-let token = '';
-let editingFile = null;   // { path, sha, content }
-let editingDate = null;   // filename of date being edited, or null for new
-let allDates = [];        // [{ filename, data, sha }]
-
-/* ── Init ──────────────────────────────────── */
-document.addEventListener('DOMContentLoaded', () => {
-  // Check for stored token
-  const stored = localStorage.getItem('geraldino_token');
-  if (stored) {
-    token = stored;
-    tryLogin();
-  }
-
-  // Login
-  document.getElementById('login-btn').addEventListener('click', () => {
-    token = document.getElementById('token-input').value.trim();
-    if (!token) return;
-    tryLogin();
-  });
-
-  document.getElementById('token-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') document.getElementById('login-btn').click();
-  });
-
-  // Logout
-  document.getElementById('logout-btn').addEventListener('click', () => {
-    localStorage.removeItem('geraldino_token');
-    token = '';
-    showScreen('login');
-  });
-
-  // Tabs
-  document.querySelectorAll('.admin-nav .tab').forEach(tab => {
-    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
-  });
-
-  // Content editor
-  document.getElementById('save-content-btn').addEventListener('click', saveContent);
-  document.getElementById('cancel-edit-btn').addEventListener('click', closeEditor);
-  document.getElementById('content-editor').addEventListener('input', updatePreview);
-
-  // Date form
-  document.getElementById('add-date-btn').addEventListener('click', () => openDateForm(null));
-  document.getElementById('save-date-btn').addEventListener('click', saveDate);
-  document.getElementById('cancel-date-btn').addEventListener('click', closeDateForm);
-});
-
-/* ── Auth ──────────────────────────────────── */
-async function tryLogin() {
-  const errorEl = document.getElementById('login-error');
-  errorEl.classList.add('hidden');
-
+function report(message = '', error = false) {
+  status.classList.toggle('error', error);
+  status.textContent = message;
+}
+async function run(action) {
+  sheet.inert = dashboard.inert = login.inert = true;
+  report('Bitte warten …');
+  let focus;
   try {
-    // Verify token by trying to read the repo (works with fine-grained tokens)
-    const res = await ghFetch('');
-    if (!res.ok) throw new Error('Falsches Passwort. Bitte nochmal versuchen.');
-
-    await res.json();
-    localStorage.setItem('geraldino_token', token);
-    showScreen('admin');
-    loadContentList();
-    loadDatesList();
-  } catch (e) {
-    errorEl.textContent = e.message;
-    errorEl.classList.remove('hidden');
+    focus = await action();
+  } catch (error) {
+    if (!page) forgetToken();
+    report(error.message, true);
+    if (error.field) focus = form.elements.namedItem(error.field);
+  } finally {
+    sheet.inert = dashboard.inert = login.inert = false;
+    focus?.focus();
   }
 }
 
-/* ── GitHub API helper ─────────────────────── */
-function ghFetch(endpoint, options = {}) {
-  return fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Accept': 'application/vnd.github.v3+json',
-      ...(options.headers || {}),
-    },
-  });
+function openSite(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  if (doc.documentElement.dataset.webmaster !== '3' || !doc.querySelector('.catalog') || !doc.getElementById('dates-list')) {
+    throw Error('Die Website ist mit dieser Webmaster-Version nicht kompatibel.');
+  }
+  events = readEvents(doc);
+  page = doc;
+  login.hidden = true;
+  dashboard.hidden = false;
+  show('dates');
 }
 
-async function getFile(path) {
-  const res = await ghFetch(`/contents/${path}?ref=${BRANCH}`);
-  if (!res.ok) throw new Error(`Datei nicht gefunden: ${path}`);
-  const data = await res.json();
-  // Decode base64 → UTF-8 properly
-  const bytes = Uint8Array.from(atob(data.content.replace(/\n/g, '')), c => c.charCodeAt(0));
-  const decoded = new TextDecoder().decode(bytes);
-  return {
-    path: data.path,
-    sha: data.sha,
-    content: decoded,
+function filter() {
+  const terms = searchable(search.value.trim()).split(/\s+/);
+  let count = 0;
+  for (const row of items.children) {
+    row.hidden = !terms.every(term => row.dataset.search.includes(term));
+    if (!row.hidden) count++;
+  }
+  get('empty').hidden = count > 0;
+  listHeader(browse, view, count);
+  return count;
+}
+
+function entry(i, title, when, details, image, keywords, past = false) {
+  const row = items.insertRow();
+  row.dataset.index = i;
+  const first = row.insertCell();
+  first.textContent = when;
+  if (past) first.appendChild(document.createElement('small')).textContent = 'Archiv';
+  const content = row.insertCell();
+  const button = document.createElement('button');
+  button.textContent = title;
+  button.title = schemas[view].edit;
+  if (image) {
+    const thumb = new Image();
+    thumb.src = '../' + image;
+    thumb.loading = 'lazy';
+    thumb.alt = '';
+    button.prepend(thumb);
+  }
+  content.append(button);
+  if (details != null) row.insertCell().textContent = details;
+  row.dataset.search = searchable([title, when, details, keywords].join(' '));
+  row.classList.toggle('past', past);
+  row.onclick = () => {
+    button.focus({ preventScroll: true });
+    edit(i);
   };
-}
-
-async function putFile(path, content, sha, message) {
-  // Encode UTF-8 → base64 properly
-  const bytes = new TextEncoder().encode(content);
-  const base64 = btoa(String.fromCharCode(...bytes));
-  const body = {
-    message,
-    content: base64,
-    branch: BRANCH,
-  };
-  if (sha) body.sha = sha;
-
-  const res = await ghFetch(`/contents/${path}`, {
-    method: 'PUT',
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.message || 'Speichern fehlgeschlagen');
-  }
-  return await res.json();
-}
-
-async function deleteFile(path, sha, message) {
-  const res = await ghFetch(`/contents/${path}`, {
-    method: 'DELETE',
-    body: JSON.stringify({ message, sha, branch: BRANCH }),
-  });
-  if (!res.ok) throw new Error('Löschen fehlgeschlagen');
-}
-
-/* ── Screen / Tab switching ────────────────── */
-function showScreen(screen) {
-  document.getElementById('login-screen').classList.toggle('hidden', screen !== 'login');
-  document.getElementById('admin-screen').classList.toggle('hidden', screen !== 'admin');
-}
-
-function switchTab(tabName) {
-  document.querySelectorAll('.admin-nav .tab').forEach(t =>
-    t.classList.toggle('active', t.dataset.tab === tabName));
-  document.querySelectorAll('.tab-panel').forEach(p =>
-    p.classList.toggle('hidden', !p.id.endsWith(tabName)));
-  // also toggle active class
-  document.querySelectorAll('.tab-panel').forEach(p => {
-    if (p.id === `tab-${tabName}`) {
-      p.classList.add('active');
-      p.classList.remove('hidden');
-    } else {
-      p.classList.remove('active');
-      p.classList.add('hidden');
-    }
-  });
-}
-
-/* ── Content (Markdown) editing ────────────── */
-function loadContentList() {
-  const container = document.getElementById('content-files');
-  container.innerHTML = CONTENT_FILES.map(f => `
-    <div class="file-card" data-path="${f.path}">
-      <div>
-        <div class="file-name">${f.label}</div>
-        <div class="file-desc">${f.desc}</div>
-      </div>
-      <span>✏️</span>
-    </div>
-  `).join('');
-
-  container.querySelectorAll('.file-card').forEach(card => {
-    card.addEventListener('click', () => openEditor(card.dataset.path));
-  });
-}
-
-async function openEditor(path) {
-  const panel = document.getElementById('editor-panel');
-  const editor = document.getElementById('content-editor');
-  const filename = document.getElementById('editor-filename');
-  const status = document.getElementById('editor-status');
-
-  status.classList.add('hidden');
-  filename.textContent = 'Laden...';
-  panel.classList.remove('hidden');
-  editor.value = '';
-
-  try {
-    editingFile = await getFile(path);
-    filename.textContent = CONTENT_FILES.find(f => f.path === path)?.label || path;
-    editor.value = editingFile.content;
-    updatePreview();
-  } catch (e) {
-    filename.textContent = 'Fehler';
-    showStatus('editor-status', e.message, 'error');
-  }
 }
 
 function closeEditor() {
-  document.getElementById('editor-panel').classList.add('hidden');
-  editingFile = null;
+  clearTimeout(previewTimer);
+  preview.open = false;
+  frame.contentDocument?.body?.replaceChildren();
+  sheet.close();
+  get('mode').after(status);
+  container.replaceChildren();
+  report();
 }
 
-async function saveContent() {
-  if (!editingFile) return;
-  const editor = document.getElementById('content-editor');
-  const newContent = editor.value;
-  const label = CONTENT_FILES.find(f => f.path === editingFile.path)?.label || editingFile.path;
-
-  try {
-    const result = await putFile(
-      editingFile.path,
-      newContent,
-      editingFile.sha,
-      `Update ${label}`
-    );
-    editingFile.sha = result.content.sha;
-    editingFile.content = newContent;
-    showStatus('editor-status', '✅ Gespeichert!', 'success');
-  } catch (e) {
-    showStatus('editor-status', `❌ ${e.message}`, 'error');
+function show(next, selected) {
+  if (view !== next) search.value = '';
+  view = next;
+  get('website').href = '../' + ({ dates: '#termine', records: '#musik' }[view] || '');
+  for (const tab of tabs) tab.setAttribute('aria-pressed', tab.dataset.view === view);
+  closeEditor();
+  settings.hidden = view !== 'pages';
+  document.querySelector('[data-setting=menu]').hidden = settings.hidden;
+  items.replaceChildren();
+  const schema = schemas[view];
+  get('columns').replaceChildren();
+  for (const title of schema.columns) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = title;
+    get('columns').append(th);
   }
-}
-
-function updatePreview() {
-  const md = document.getElementById('content-editor').value;
-  document.getElementById('editor-preview').innerHTML = parseMarkdownPreview(md);
-}
-
-/** Simple Markdown preview (same parser as main site) */
-function parseMarkdownPreview(md) {
-  let html = md
-    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="../$2" alt="$1" style="max-width:200px">')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>')
-    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.+)$/gm,  '<h2>$1</h2>')
-    .replace(/^# (.+)$/gm,   '<h1>$1</h1>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>');
-
-  return html.split(/\n{2,}/).map(b => {
-    b = b.trim();
-    if (!b) return '';
-    if (/^<(h[1-6]|img|div|p)/i.test(b)) return b;
-    return `<p>${b.replace(/\n/g, '<br>')}</p>`;
-  }).join('\n');
-}
-
-/* ── Dates management ──────────────────────── */
-async function loadDatesList() {
-  const container = document.getElementById('dates-list');
-  container.innerHTML = '<p>Termine werden geladen...</p>';
-  allDates = [];
-
-  try {
-    const manifest = await getFile('dates/manifest.json');
-    const filenames = JSON.parse(manifest.content);
-
-    const loaded = await Promise.all(filenames.map(async (fn) => {
-      try {
-        const file = await getFile(`dates/${fn}`);
-        return { filename: fn, data: JSON.parse(file.content), sha: file.sha };
-      } catch { return null; }
-    }));
-
-    allDates = loaded.filter(Boolean).sort((a, b) =>
-      new Date(a.data.date) - new Date(b.data.date));
-
-    renderDates();
-  } catch (e) {
-    container.innerHTML = `<p class="error">Termine konnten nicht geladen werden: ${e.message}</p>`;
-  }
-}
-
-function renderDates() {
-  const container = document.getElementById('dates-list');
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  if (allDates.length === 0) {
-    container.innerHTML = '<p>Keine Termine vorhanden.</p>';
-    return;
-  }
-
-  container.innerHTML = allDates.map(d => {
-    const eventDate = new Date(d.data.date);
-    const isPast = eventDate < today;
-    const formatted = eventDate.toLocaleDateString('de-DE', {
-      weekday: 'short', day: 'numeric', month: 'long', year: 'numeric'
+  search.placeholder = schema.search;
+  if (view === 'pages') {
+    entry('hallo', groups.hallo[0], 'Start');
+    menuLinks(page).forEach((link, i) => {
+      const id = link.hash.slice(1);
+      const section = page.getElementById(id);
+      entry(id, link.textContent, String(i + 1), null, null, section.querySelector('h1,h2').textContent);
     });
-
-    return `
-      <div class="date-card${isPast ? ' date-past-card' : ''}" data-filename="${d.filename}">
-        <div class="date-info">
-          <strong>${formatted}</strong> — ${d.data.city || ''}
-          ${d.data.venue ? `<em>${d.data.venue}</em>` : ''}
-          ${d.data.note  ? `<br><small>${d.data.note}</small>` : ''}
-          ${d.data.link  ? `<br><small><a href="${d.data.link}" target="_blank">${d.data.link}</a></small>` : ''}
-        </div>
-        <div class="date-card-actions">
-          <button class="btn-small edit-date-btn">✏️</button>
-          <button class="btn-danger delete-date-btn">🗑️</button>
-        </div>
-      </div>`;
-  }).join('');
-
-  // Bind edit/delete
-  container.querySelectorAll('.edit-date-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const fn = btn.closest('.date-card').dataset.filename;
-      openDateForm(fn);
+  } else if (view === 'dates') {
+    const day = today();
+    const rows = events.map((event, i) => ({ event, i, past: event.date < day }));
+    rows.sort((a, b) => {
+      if (a.past !== b.past) return a.past - b.past;
+      return a.past ? b.i - a.i : a.i - b.i;
     });
-  });
-
-  container.querySelectorAll('.delete-date-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const fn = btn.closest('.date-card').dataset.filename;
-      if (confirm(`Termin "${fn}" wirklich löschen?`)) deleteDate(fn);
-    });
-  });
-}
-
-function openDateForm(filename) {
-  const form = document.getElementById('date-form');
-  const title = document.getElementById('date-form-title');
-  const status = document.getElementById('date-status');
-  status.classList.add('hidden');
-  form.classList.remove('hidden');
-
-  if (filename) {
-    // Edit existing
-    editingDate = filename;
-    const d = allDates.find(d => d.filename === filename);
-    if (!d) return;
-    title.textContent = 'Termin bearbeiten';
-    document.getElementById('date-date').value  = d.data.date;
-    document.getElementById('date-city').value  = d.data.city || '';
-    document.getElementById('date-venue').value = d.data.venue || '';
-    document.getElementById('date-note').value  = d.data.note || '';
-    document.getElementById('date-link').value  = d.data.link || '';
-  } else {
-    // New
-    editingDate = null;
-    title.textContent = 'Neuer Termin';
-    document.getElementById('date-date').value  = '';
-    document.getElementById('date-city').value  = '';
-    document.getElementById('date-venue').value = '';
-    document.getElementById('date-note').value  = '';
-    document.getElementById('date-link').value  = '';
-  }
-}
-
-function closeDateForm() {
-  document.getElementById('date-form').classList.add('hidden');
-  editingDate = null;
-}
-
-async function saveDate() {
-  const date  = document.getElementById('date-date').value;
-  const city  = document.getElementById('date-city').value.trim();
-  const venue = document.getElementById('date-venue').value.trim();
-  const note  = document.getElementById('date-note').value.trim();
-  const link  = document.getElementById('date-link').value.trim();
-
-  if (!date) {
-    showStatus('date-status', 'Bitte Datum eingeben', 'error');
-    return;
-  }
-
-  const slugCity = (city || 'event').toLowerCase()
-    .replace(/[äÄ]/g, 'ae').replace(/[öÖ]/g, 'oe').replace(/[üÜ]/g, 'ue').replace(/[ß]/g, 'ss')
-    .replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  const filename = `${date}-${slugCity}.json`;
-  const filepath = `dates/${filename}`;
-
-  const content = JSON.stringify({ date, city, venue, note, link }, null, 2) + '\n';
-
-  try {
-    if (editingDate && editingDate !== filename) {
-      // Filename changed (date or city changed) → delete old, create new
-      const old = allDates.find(d => d.filename === editingDate);
-      if (old) await deleteFile(`dates/${editingDate}`, old.sha, `Delete ${editingDate}`);
-      await putFile(filepath, content, null, `Add ${filename}`);
-    } else if (editingDate) {
-      // Same filename → update in place
-      const old = allDates.find(d => d.filename === editingDate);
-      await putFile(filepath, content, old?.sha || null, `Update ${filename}`);
-    } else {
-      // New file
-      await putFile(filepath, content, null, `Add ${filename}`);
+    for (const { event, i, past } of rows) {
+      const date = event.date.split('-').reverse().join('.') + (event.time ? '\n' + event.time + ' Uhr' : '');
+      const place = [event.city, event.venue].filter(Boolean).join(' · ');
+      entry(i, event.name, date, place, event.photos[0], [event.date, dateLabel.format(new Date(event.date)), event.performers].join(' '), past);
     }
-
-    // Update manifest
-    await updateManifest(editingDate, filename);
-
-    showStatus('date-status', '✅ Termin gespeichert!', 'success');
-    closeDateForm();
-    await loadDatesList();
-  } catch (e) {
-    showStatus('date-status', `❌ ${e.message}`, 'error');
+  } else {
+    page.querySelectorAll('.catalog article').forEach((album, i) => {
+      const year = album.querySelector('time').textContent;
+      const title = album.querySelector('strong').textContent;
+      const artist = album.querySelector('b').textContent;
+      entry(i, title, year, artist, album.querySelector('img')?.getAttribute('src'), album.textContent);
+    });
   }
+  const count = filter();
+  const saved = items.querySelector('[data-index="' + selected + '"]');
+  if (search.value && (saved?.hidden || !count)) {
+    search.value = '';
+    filter();
+  }
+  if (saved) return saved.querySelector('button');
+  window.scrollTo(0, 0);
 }
 
-async function deleteDate(filename) {
+function edit(i) {
+  index = i;
+  form.prepend(status);
+  const options = view === 'pages' ? pageEditor(page, i) : {};
+  if (view === 'dates') options.data = events[i];
+  if (view === 'records') {
+    options.data = readRelease(page.querySelector('.catalog').children[i]);
+    options.setup = fields => addCollections(fields, options.data);
+  }
+  container.classList.toggle('grid', !options.render);
+  openEditor(form, view, {
+    ...options,
+    save: () => run(save),
+    remove: () => run(() => save(true)),
+    cancel: closeEditor
+  });
+  update();
+}
+
+function draft({ remove = false, previewing = false } = {}) {
+  let selected;
+  const photos = photosOf(container);
+  const paths = photos.map(photo => (previewing && photo.preview) || photo.path);
+  const doc = page.cloneNode(true);
+  if (view === 'pages') selected = savePage(doc, index, container, paths[0], remove);
+  if (view === 'records') {
+    const catalog = doc.querySelector('.catalog');
+    if (remove) catalog.children[index].remove();
+    else {
+      const article = saveRelease(doc, index, container, paths[0]);
+      selected = Array.from(catalog.children).indexOf(article);
+      if (previewing) {
+        article.querySelector('details').open = true;
+        catalog.replaceChildren(article);
+      }
+    }
+  }
+  if (view === 'dates') {
+    const next = events.slice();
+    const values = { ...valuesOf(container), photos: paths };
+    if (remove) next.splice(index, 1);
+    else next[index ?? next.length] = values;
+    renderDates(doc.getElementById('dates-list'), sortedDates(previewing ? [values] : next));
+    if (!remove) selected = next.indexOf(values);
+    doc.getElementById('no-dates').hidden = next.length > 0;
+  }
+  return { doc, selected };
+}
+
+function showPreview() {
+  if (!preview.open) return;
+  if (!frame.srcdoc) {
+    frame.srcdoc = frame.dataset.document;
+    return;
+  }
+  const previewDoc = frame.contentDocument;
+  if (previewDoc?.readyState !== 'complete') return;
+  const body = previewDoc.body;
+  if (!previewDoc.styleSheets.length) {
+    body.textContent = 'Die Gestaltung konnte nicht geladen werden. Bitte die Verbindung prüfen.';
+    return;
+  }
   try {
-    const d = allDates.find(d => d.filename === filename);
-    if (!d) return;
-    await deleteFile(`dates/${filename}`, d.sha, `Delete ${filename}`);
-    await updateManifest(filename, null);  // remove from manifest
-    await loadDatesList();
-  } catch (e) {
-    alert(`Fehler beim Löschen: ${e.message}`);
+    const { doc, selected } = draft({ previewing: true });
+    const targets = { dates: '#termine', records: '#musik', menu: 'header, #hallo', logo: 'header, #hallo', footer: 'header, footer' };
+    const target = targets[view === 'pages' ? selected : view] || '#' + selected;
+    if (view === 'pages' && index === 'info') {
+      const title = doc.createElement('h1');
+      title.textContent = doc.title;
+      body.replaceChildren(title, doc.querySelector('meta[name=description]').content);
+      return;
+    }
+    if (target === '#termine') {
+      const list = view === 'dates' ? doc.getElementById('dates-list') : updateCalendar(doc);
+      const month = view === 'dates' ? form.elements.namedItem('date').value.slice(0, 7) : undefined;
+      showMonths(list, today(), month);
+    }
+    doc.body.replaceChildren(...doc.querySelectorAll(target));
+    doc.querySelectorAll('script, iframe').forEach(element => element.remove());
+    for (const img of doc.images) img.src = new URL(img.getAttribute('src'), new URL('../', location.href));
+    body.replaceChildren(...doc.body.children);
+  } catch (error) {
+    body.textContent = error.message;
   }
 }
 
-async function updateManifest(removeFilename, addFilename) {
-  const manifestFile = await getFile('dates/manifest.json');
-  let manifest = JSON.parse(manifestFile.content);
+frame.onload = () => {
+  // Keep the frame on the draft. Scripts and external players stay disabled.
+  frame.contentDocument?.addEventListener('click', event => {
+    if (event.target.closest('a')) event.preventDefault();
+  });
+  showPreview();
+};
 
-  if (removeFilename) {
-    manifest = manifest.filter(f => f !== removeFilename);
-  }
-  if (addFilename && !manifest.includes(addFilename)) {
-    manifest.push(addFilename);
-  }
-
-  // Sort by filename (which starts with date)
-  manifest.sort();
-
-  const content = JSON.stringify(manifest, null, 2) + '\n';
-  await putFile('dates/manifest.json', content, manifestFile.sha, 'Update manifest');
+function update() {
+  report();
+  clearTimeout(previewTimer);
+  if (preview.open) previewTimer = setTimeout(showPreview, 180);
 }
 
-/* ── Helpers ───────────────────────────────── */
-function showStatus(elementId, message, type) {
-  const el = document.getElementById(elementId);
-  el.textContent = message;
-  el.className = `status ${type}`;
-  el.classList.remove('hidden');
-  if (type === 'success') {
-    setTimeout(() => el.classList.add('hidden'), 3000);
+async function save(remove = false) {
+  const { doc, selected } = draft({ remove });
+  const nextEvents = view === 'dates' ? readEvents(doc) : events;
+  const html = '<!doctype html>\n' + doc.documentElement.outerHTML + '\n';
+  const write = local ? saveLocal : publish;
+  await write(html, remove ? [] : photosOf(container).filter(photo => photo.preview));
+  page = doc;
+  events = nextEvents;
+  if (local && window.BroadcastChannel) {
+    const channel = new BroadcastChannel('geraldino');
+    channel.postMessage('saved');
+    channel.close();
   }
+  const saved = show(view, selected);
+  report(local ? 'Lokal gespeichert.' : 'Auf GitHub gespeichert.');
+  if (remove) return get('create');
+  return saved || document.querySelector('[data-setting="' + selected + '"]');
 }
+
+for (const tab of tabs) {
+  const name = tab.dataset.view;
+  tab.textContent = schemas[name].title;
+  tab.onclick = () => { if (name !== view) show(name); };
+}
+search.oninput = filter;
+get('create').onclick = () => edit();
+preview.ontoggle = showPreview;
+
+form.onchange = ({ target }) => {
+  if (target.files?.length) run(() => uploadPhotos(target));
+};
+
+login.onsubmit = event => {
+  event.preventDefault();
+  const value = get('token').value;
+  login.reset();
+  run(async () => {
+    openSite(await signIn(value));
+    try { localStorage.removeItem('geraldino_token'); } catch { /* Storage is disabled. */ }
+  });
+};
+get('logout').onclick = () => {
+  forgetToken();
+  window.onbeforeunload = null;
+  location.reload();
+};
+window.onbeforeunload = event => {
+  if (Array.from(document.querySelectorAll('dialog[open] form')).some(changed)) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+};
+window.onpagehide = forgetToken;
+window.onpageshow = event => { if (event.persisted) location.reload(); };
+
+if (local) {
+  get('mode').textContent = 'Lokal · Änderungen werden im Projektordner gespeichert.';
+  get('logout').hidden = true;
+  run(async () => openSite(await readLocal()));
+} else if (location.protocol === 'https:') {
+  login.hidden = false;
+  report();
+} else report('Webmaster benötigt HTTPS oder localhost.', true);

@@ -1,99 +1,110 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Geraldino – Admin</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; frame-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>Geraldino – Webmaster</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="../static/img/favicon.png">
   <link rel="stylesheet" href="admin.css">
+  <script type="module" src="admin.js"></script>
 </head>
 <body>
-
-  <!-- Login screen -->
-  <div id="login-screen" class="screen">
-    <div class="login-box">
-      <h1>🎸 Geraldino Admin</h1>
-      <p>Gib dein Passwort ein, um Texte und Termine auf der Website zu bearbeiten.</p>
-      <input type="password" id="token-input" placeholder="Passwort eingeben">
-      <button id="login-btn">Anmelden</button>
-      <p id="login-error" class="error hidden"></p>
-      <p class="login-hint">Du hast dein Passwort nicht? Frag bei L nach.</p>
-    </div>
-  </div>
-
-  <!-- Admin dashboard -->
-  <div id="admin-screen" class="screen hidden">
+  <noscript>Bitte JavaScript aktivieren.</noscript>
+  <form id="login" hidden>
+    <img src="../static/img/logo.svg" width="190" alt="Geraldino">
+    <h1>Webmaster</h1>
+    <label>GitHub-Zugriffstoken <input id="token" type="password" required autocomplete="off"></label>
+    <p>Der Token bleibt bis zum Abmelden oder Neuladen im Arbeitsspeicher.</p>
+    <button class="primary">Anmelden</button>
+  </form>
+  <p id="status" role="status">Website wird geladen …</p>
+  <main id="dashboard" hidden>
     <header>
-      <h1>🎸 Geraldino Admin</h1>
-      <div class="header-actions">
-        <a href="../" class="btn-small">← Zur Website</a>
-        <button id="logout-btn" class="btn-small">Abmelden</button>
+      <div class="bar">
+        <h1><img src="../static/img/logo.svg" width="140" alt="Geraldino"> Webmaster</h1>
+        <a id="website" href="../" target="_blank" rel="noopener">Website ↗</a>
+        <button id="logout">Abmelden</button>
       </div>
     </header>
-
-    <nav class="admin-nav">
-      <button class="tab active" data-tab="content">📝 Texte</button>
-      <button class="tab" data-tab="dates">📅 Termine</button>
-    </nav>
-
-    <!-- Content editor tab -->
-    <div id="tab-content" class="tab-panel active">
-      <div class="file-list">
-        <h2>Texte bearbeiten</h2>
-        <div id="content-files"></div>
-      </div>
-      <div id="editor-panel" class="editor-panel hidden">
-        <div class="editor-header">
-          <h3 id="editor-filename"></h3>
-          <div class="editor-actions">
-            <button id="save-content-btn" class="btn-primary">💾 Speichern</button>
-            <button id="cancel-edit-btn" class="btn-small">Abbrechen</button>
-          </div>
+    <div class="workspace">
+      <p id="mode">Speichern veröffentlicht die Änderung über GitHub.</p>
+      <nav aria-label="Inhalte">
+        <button data-view="dates"></button>
+        <button data-view="records"></button>
+        <button data-view="pages"></button>
+      </nav>
+      <section id="browse">
+        <div class="bar">
+          <h2 id="heading" aria-live="polite"></h2>
+          <button data-setting="menu" hidden>Reihenfolge</button>
+          <button class="primary add" id="create"></button>
         </div>
-        <div class="editor-help">
-          <details>
-            <summary>Formatierungs-Hilfe</summary>
-            <ul class="format-help">
-              <li><code># Text</code> → <strong>Große Überschrift</strong></li>
-              <li><code>## Text</code> → <strong>Kleinere Überschrift</strong></li>
-              <li><code>**Text**</code> → <strong>Fetter Text</strong></li>
-              <li><code>*Text*</code> → <em>Kursiver Text</em></li>
-              <li><code>[Klick hier](https://example.com)</code> → Ein Link</li>
-              <li><code>![Foto](static/img/foto.jpg)</code> → Ein Bild einfügen</li>
-            </ul>
-            <p class="format-note">Eine Leerzeile = neuer Absatz</p>
-          </details>
-        </div>
-        <textarea id="content-editor" rows="20"></textarea>
-        <div id="editor-preview" class="preview"></div>
-        <p id="editor-status" class="status hidden"></p>
+        <input id="search" type="search" aria-label="Einträge durchsuchen">
+        <table aria-labelledby="heading">
+          <thead><tr id="columns"></tr></thead>
+          <tbody id="items"></tbody>
+        </table>
+        <p id="empty" hidden>Keine Einträge gefunden.</p>
+      </section>
+      <div class="bar" id="settings" hidden>
+        <button data-setting="logo"></button>
+        <button data-setting="footer"></button>
+        <button data-setting="info"></button>
       </div>
     </div>
-
-    <!-- Dates editor tab -->
-    <div id="tab-dates" class="tab-panel hidden">
-      <div class="dates-header">
-        <h2>Termine verwalten</h2>
-        <button id="add-date-btn" class="btn-primary">+ Neuer Termin</button>
+  </main>
+  <dialog id="nested"></dialog>
+  <template id="form">
+    <form>
+      <h2></h2>
+      <p class="hint"></p>
+      <div class="fields"></div>
+      <div class="bar actions">
+        <button class="primary" aria-keyshortcuts="Control+S Meta+S">Speichern</button>
+        <button class="cancel" type="button">Abbrechen</button>
+        <button class="danger" type="button">Löschen</button>
       </div>
-      <div id="dates-list"></div>
-
-      <!-- Date form (add/edit) -->
-      <div id="date-form" class="hidden">
-        <h3 id="date-form-title">Neuer Termin</h3>
-        <label>Datum * <input type="date" id="date-date" required></label>
-        <label>Stadt * <input type="text" id="date-city" placeholder="z.B. Nürnberg" required></label>
-        <label>Wo genau? <input type="text" id="date-venue" placeholder="z.B. Kulturladen"></label>
-        <label>Zusätzliche Info <input type="text" id="date-note" placeholder="z.B. Familienkonzert ab 15 Uhr"></label>
-        <label>Link (z.B. Tickets) <input type="url" id="date-link" placeholder="https://..."></label>
-        <div class="form-actions">
-          <button id="save-date-btn" class="btn-primary">💾 Speichern</button>
-          <button id="cancel-date-btn" class="btn-small">Abbrechen</button>
-        </div>
-        <p id="date-status" class="status hidden"></p>
+    </form>
+  </template>
+  <dialog id="sheet">
+    <details id="preview">
+      <summary>Seitenvorschau</summary>
+      <iframe title="Vorschau der Website" sandbox="allow-same-origin"
+        data-document='<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="../style.css"></head><body class="preview"></body></html>'></iframe>
+    </details>
+  </dialog>
+  <template id="collection">
+    <section class="collection">
+      <div class="bar">
+        <h3 aria-live="polite"></h3>
+        <button type="button" class="primary add"></button>
       </div>
+      <ol></ol>
+    </section>
+  </template>
+  <template id="order">
+    <div class="order">
+      <button type="button" aria-label="Nach oben" title="Nach oben">↑</button>
+      <button type="button" aria-label="Nach unten" title="Nach unten">↓</button>
     </div>
-  </div>
-
-  <script src="admin.js"></script>
+  </template>
+  <template id="entry">
+    <article itemscope itemtype="https://schema.org/MusicAlbum">
+      <details>
+        <summary><img itemprop="image" alt="" loading="lazy"><time itemprop="datePublished"></time><strong itemprop="name"></strong></summary>
+        <div class="info">
+          <span itemprop="byArtist" itemscope itemtype="https://schema.org/MusicGroup"><b itemprop="name"></b></span>
+          <p itemprop="description"></p>
+          <div class="facts"><span itemprop="genre"></span><span itemprop="publisher" itemscope itemtype="https://schema.org/Organization"><span itemprop="name"></span></span><span itemprop="identifier"></span></div>
+          <ol></ol>
+        </div>
+      </details>
+      <div class="services"></div>
+    </article>
+  </template>
+  <template id="recording">
+    <li itemprop="track" itemscope itemtype="https://schema.org/MusicRecording"><a itemprop="url"><span itemprop="name"></span></a><time itemprop="duration"></time><small itemprop="creditText"></small></li>
+  </template>
 </body>
 </html>
