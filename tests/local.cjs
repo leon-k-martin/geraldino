@@ -29,7 +29,17 @@ async function test(browser, url) {
     await page.click(id);
     await page.getByText('Lokal gespeichert.').waitFor();
   };
-  await page.goto(url);
+  for (const address of [new URL('../', url).href, url]) {
+    await page.goto(address);
+    const icons = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll(links =>
+      links.map(link => new URL(link.href).pathname));
+    assert(icons.includes('/favicon.ico') && icons.includes('/apple-touch-icon.png'));
+    await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel$=icon]')].map(link => {
+      const image = new Image();
+      image.src = link.href;
+      return image.decode();
+    })));
+  }
   await page.waitForSelector('#dashboard');
   const events = await rows.count();
   assert.equal((await page.request.get(new URL('motive.html', url).href)).status(),404);
@@ -421,7 +431,7 @@ async function test(browser, url) {
 (async () => {
   let server, browser;
   try {
-    for (const file of ['admin','static','index.html','script.js','calendar.js','music.js','services.js','style.css','server.mjs']) {
+    for (const file of ['admin','static','favicon.ico','apple-touch-icon.png','index.html','script.js','calendar.js','music.js','services.js','style.css','server.mjs']) {
       fs.cpSync(path.join(root,file),path.join(dir,file),{recursive:true});
     }
     server = spawn(process.execPath,['server.mjs'],{cwd:dir,env:{...process.env,PORT:'0'}});

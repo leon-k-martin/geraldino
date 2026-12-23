@@ -8,7 +8,7 @@ import { extname } from 'node:path';
 process.chdir(import.meta.dirname);
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-  '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg'
+  '.ico': 'image/x-icon', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg'
 };
 const version = bytes => '"' + createHash('sha256').update(bytes).digest('hex') + '"';
 
