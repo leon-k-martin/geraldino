@@ -2,7 +2,7 @@ import { schemas } from './schema.js';
 import { changed, createForm, openEditor, listHeader, searchable, valuesOf } from './editor.js';
 import { readRelease, addCollections, saveRelease } from './release.js';
 import { today, updateCalendar, showMonths } from '../calendar.js';
-import { dateLabel, sortedDates, renderDates, readEvents } from './dates.js';
+import { dateLabel, displayDate, parseDate, sortedDates, renderDates, readEvents } from './dates.js';
 import { groups, menuLinks, pageEditor, savePage } from './pages.js';
 import { signIn, publish, forgetToken } from './github.js';
 import { photosOf, uploadPhotos } from './photos.js';
@@ -146,7 +146,7 @@ function show(next, selected) {
       return a.past ? b.i - a.i : a.i - b.i;
     });
     for (const { event, i, past } of rows) {
-      const date = event.date.split('-').reverse().join('.') + (event.time ? '\n' + event.time + ' Uhr' : '');
+      const date = displayDate(event.date) + (event.time ? '\n' + event.time + ' Uhr' : '');
       const place = [event.city, event.venue].filter(Boolean).join(' · ');
       entry(i, event.name, date, place, event.photos[0], [event.date, dateLabel.format(new Date(event.date)), event.performers].join(' '), past);
     }
@@ -208,6 +208,7 @@ function draft({ remove = false, previewing = false } = {}) {
   if (view === 'dates') {
     const next = events.slice();
     const values = { ...valuesOf(container), photos: paths };
+    values.date = parseDate(values.date);
     if (remove) next.splice(index, 1);
     else next[index ?? next.length] = values;
     renderDates(doc.getElementById('dates-list'), sortedDates(previewing ? [values] : next));
@@ -242,7 +243,7 @@ function showPreview() {
     }
     if (target === '#termine') {
       const list = view === 'dates' ? doc.getElementById('dates-list') : updateCalendar(doc);
-      const month = view === 'dates' ? form.elements.namedItem('date').value.slice(0, 7) : undefined;
+      const month = view === 'dates' ? list.querySelector('time').dateTime.slice(0, 7) : undefined;
       showMonths(list, today(), month);
     }
     doc.body.replaceChildren(...doc.querySelectorAll(target));

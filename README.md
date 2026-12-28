@@ -48,15 +48,13 @@ Das Konto braucht Schreibzugriff und der Token „Contents – Read and write“
 ## Termine
 
 Überschriften stehen unter „Seiten“ → „Termine“.
-Pro Vorstellung einen Eintrag anlegen. Unter „Fotos“ können mehrere Bilder ausgewählt und einzeln entfernt werden.
-Hinweise wie die Förderung einer Konzertreihe stehen im Hinweisfeld des betreffenden Termins.
-Der Monatskalender entsteht automatisch aus den vorhandenen Auftritten. Beginn, Adresse, Telefonnummer und beide Links sind optional.
-Ein einzelner Link öffnet sich über den Titel. Bei zwei Links führt der zweite über den Veranstaltungsort
-oder die Stadt zum Ziel. Ein blauer Ring markiert heute (Ortszeit Berlin), Rot die Konzerttage.
-Deutschland und Österreich verwenden dieselbe Ortszeit. Bei unbekannter Uhrzeit das Feld leer lassen.
-Identische aufeinanderfolgende Auftritte am selben Tag erscheinen mit beiden Uhrzeiten in einer Zeile.
-Jeder Auftritt behält sein eigenes MusicEvent mit startDate, Ort und Mitwirkenden. Gemeinsame Angaben
-werden per HTML-Microdata und itemref verknüpft. Frühere Tage erscheinen im Archiv.
+Pro Vorstellung einen Eintrag anlegen. Das Datum lässt sich als `15.03.2027` oder ohne Punkte als `15032027` eingeben. Über das Kalendersymbol kann man den Tag auch auswählen. Unter „Fotos“ können mehrere Bilder ausgewählt und einzeln entfernt werden.
+
+Hinweise wie die Förderung einer Konzertreihe stehen im Hinweisfeld des betreffenden Termins. Beginn, Adresse, Telefonnummer und beide Links sind optional. Ein einzelner Link öffnet sich über den Titel. Bei zwei Links führt der zweite über den Veranstaltungsort oder die Stadt zum Ziel. Deutschland und Österreich verwenden dieselbe Ortszeit. Bei unbekannter Uhrzeit das Feld leer lassen.
+
+Der Monatskalender zeigt vergangene und kommende Konzerte. Ein blauer Ring markiert heute (Ortszeit Berlin), Rot die Konzerttage. Ein Klick auf einen Konzerttag markiert den Eintrag und öffnet bei früheren Terminen das Archiv. Bei mehreren Einträgen am selben Tag führt ein erneuter Klick zum nächsten Eintrag.
+
+Identische aufeinanderfolgende Auftritte am selben Tag erscheinen mit beiden Uhrzeiten in einer Zeile. Jeder Auftritt behält sein eigenes MusicEvent mit startDate, Ort und Mitwirkenden. Gemeinsame Angaben werden per HTML-Microdata und itemref verknüpft.
 
 ## Diskografie
 

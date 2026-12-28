@@ -8,7 +8,7 @@ export const schemas = {
     create: 'Neuer Termin', edit: 'Termin bearbeiten',
     hint: '* Pflichtfelder. Bitte Stadt oder Veranstaltungsort angeben.',
     fields: {
-      date: { label: 'Datum', type: 'date', required: true },
+      date: { label: 'Datum', placeholder: 'TT.MM.JJJJ', inputMode: 'numeric', required: true },
       time: { label: 'Beginn (Ortszeit)', type: 'time' },
       name: title,
       performers: { label: 'Mitwirkende', required: true, value: 'Geraldino', placeholder: 'Mehrere mit Komma trennen' },

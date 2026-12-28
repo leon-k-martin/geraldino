@@ -74,6 +74,10 @@ form { background: white; border-radius: 1rem; padding: clamp(1rem, 3vw, 2rem); 
 .grid > label:has(textarea) { grid-column: 1 / -1; }
 label { display: block; min-width: 0; font-size: .92rem; font-weight: 650; }
 input, select, textarea { display: block; font-size: 1rem; font-weight: 400; margin-top: .25rem; min-width: 0; }
+.date-field { display: flex; align-items: end; gap: .35rem; position: relative; }
+.date-field label { flex: 1; }
+.date-field button { display: grid; place-items: center; padding: 0; width: 44px; }
+.date-field input[type=date] { position: absolute; bottom: 0; right: 0; opacity: 0; pointer-events: none; width: 44px; padding: 0; }
 input[type=file] { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; opacity: 0; }
 input[type=file] + span {
   display: block;

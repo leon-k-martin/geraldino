@@ -277,7 +277,21 @@ async function test(browser, url) {
   await capture('small-dates');
   await page.click('#create');
   await capture('small-date');
-  await page.fill('[name=date]','2099-06-07');
+  const concertDate = page.locator('#editor [name=date]');
+  for (const invalid of ['31.02.2027', '15.03.0027']) {
+    await concertDate.fill(invalid);
+    assert(await concertDate.evaluate(field => !field.validity.valid));
+  }
+  await concertDate.fill('15032027');
+  await concertDate.press('Tab');
+  assert.equal(await concertDate.inputValue(), '15.03.2027');
+  await concertDate.fill('');
+  await concertDate.pressSequentially('15.03.20');
+  assert(await concertDate.evaluate(field => !field.validity.valid));
+  await page.waitForTimeout(2600); // WebKit resets the native year segment after a pause.
+  await concertDate.pressSequentially('27');
+  assert.equal(await concertDate.inputValue(), '15.03.2027');
+  assert(await concertDate.evaluate(field => field.validity.valid));
   await page.fill('[name=time]','11:30');
   await page.fill('[name=name]','Testkonzert');
   await page.click('#editor .primary:not(.add)');
@@ -286,6 +300,7 @@ async function test(browser, url) {
   await capture('small-error');
   await page.fill('[name=city]','Fürth');
   const publicPage = await page.context().newPage();
+  await publicPage.clock.setFixedTime(new Date('2027-03-15T08:00:00Z'));
   await publicPage.goto(new URL('../#termine',url).href);
   await page.bringToFront();
   await page.setInputFiles('#editor [type=file]', ['img/geraldino_uku.jpg','img/ger_footerBack.png'].map(file=>path.join(dir,'static',file)));
@@ -303,6 +318,7 @@ async function test(browser, url) {
   assert.equal(await rows.count(),events + 1);
   await page.fill('#search','furth Testkonzert');
   await page.locator('#items tr:visible').click();
+  assert.equal(await concertDate.inputValue(), '15.03.2027');
   await capture('small-edit-date');
   assert.equal(await page.locator('.photos img').count(),2);
   await page.getByText('Foto 2 entfernen').click();
@@ -316,6 +332,7 @@ async function test(browser, url) {
   assert.equal(await page.inputValue('#search'), 'furth Testkonzert');
   assert.equal(await page.locator('#items button:focus').textContent(),'Testkonzert');
   const site = await browser.newPage();
+  await site.clock.setFixedTime(new Date('2027-03-15T08:00:00Z'));
   await site.goto(new URL('../',url).href);
   const album = site.locator('[itemtype$="/MusicAlbum"]').filter({hasText:'Testalbum Ä'});
   assert.equal(await album.locator('[itemtype$="/MusicRecording"] time').getAttribute('datetime'),'PT2M5S');
@@ -325,7 +342,7 @@ async function test(browser, url) {
   const event = site.locator('li[itemtype$="/MusicEvent"]').filter({hasText:'Testkonzert'});
   assert.equal(await event.locator('[itemprop=image]').count(),1);
   await event.locator('[itemprop=image]').evaluate(img => { img.loading = 'eager'; return img.decode(); });
-  assert.equal(await event.locator('time').getAttribute('datetime'),'2099-06-07T11:30+02:00');
+  assert.equal(await event.locator('time').getAttribute('datetime'),'2027-03-15T11:30+01:00');
   assert.equal(await event.locator('[itemtype$="/Place"] [itemprop=name]').textContent(),'Testsaal');
   await page.click('[data-view=records]');
   await page.fill('#search','Mit Cover');

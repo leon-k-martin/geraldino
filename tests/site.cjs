@@ -123,9 +123,12 @@ async function test(browser) {
       await page.locator('.month-bar button').first().click();
       assert.equal(await page.textContent('.month-bar strong'),first);
     }
-    if (!await page.locator('.days button').count()) await next.click();
+    if (!await page.locator('.days button').count()) {
+      const arrow = await next.isEnabled() ? next : page.locator('.month-bar button').first();
+      await arrow.click();
+    }
     await page.locator('.days button').first().click();
-    assert(await page.locator('#dates-list li:focus').count());
+    assert.equal(await page.locator('#termine li[aria-current]:focus').count(), 1);
   }
   // A growing menu must leave room for the page and keep every link reachable.
   await page.evaluate(() => {
@@ -163,7 +166,8 @@ async function test(browser) {
     await page.waitForSelector('.hero-img');
     await page.locator('.hero-img').evaluate(img => img.decode());
     assert.equal(await page.locator('.hero-img').getAttribute('alt'), 'Geraldino mit Ukulele');
-    await page.getByText('Keine anstehenden', { exact: false }).waitFor();
+    await page.waitForSelector('#no-dates');
+    assert.equal(await page.locator('.months').count(), 0);
     assert.equal(await page.locator('iframe').count(), 0);
     const years = await page.locator('summary time').allTextContents();
     assert.deepEqual(years, years.slice().sort().reverse());
@@ -347,6 +351,7 @@ async function test(browser) {
   await page.click('#editor .cancel');
   await page.click('[data-view=dates]');
   assert.equal(await page.locator('#items tr').count(), 2);
+  const twoShows = changes.get('index.html').text;
   await page.locator('#items button').first().click();
   await page.fill('[name=date]', '2001-01-03');
   await page.fill('[name=city]', 'München');
@@ -402,6 +407,31 @@ async function test(browser) {
   assert.equal(await page.textContent('#bio-content p'), text);
   assert.equal(await page.textContent('#dates-list .date-where'), 'Nürnberg');
   await page.unroute('**/script.js');
+  await page.route(site + '/two-shows.html', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: twoShows }));
+  await page.goto(site + '/two-shows.html');
+  const shared = page.locator('.days button');
+  const venue = page.locator('#termine li[aria-current] .date-venue');
+  await shared.click();
+  assert.equal(await venue.textContent(), 'Bühne & Hof');
+  await shared.click();
+  assert.equal(await venue.textContent(), 'Saal');
+  await page.focus('#termine li[aria-current] a');
+  assert.equal(await venue.textContent(), 'Saal');
+  await page.clock.setFixedTime(new Date('2099-06-30T22:00:00Z'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  assert.equal(await page.locator('#dates-list li').count(), 0);
+  assert.equal(await page.locator('#past-dates li').count(), 2);
+  assert.equal(await page.textContent('.month-bar strong'), 'Juli 2099');
+  await page.click('.month-bar button:first-child');
+  assert.equal(await page.textContent('.month-bar strong'), 'Juni 2099');
+  await shared.press('Enter');
+  assert(await page.isVisible('#archive[open] #past-dates'));
+  assert.equal(await venue.textContent(), 'Bühne & Hof');
+  await page.click('#archive summary');
+  await shared.click();
+  assert.equal(await page.locator('#past-dates li:focus .date-venue').textContent(), 'Saal');
+  await page.click('.month-bar button:last-child');
+  assert.equal(await venue.count(), 0);
   await page.goto('http://localhost/admin/index.html');
   await page.getByText('node server.mjs', {exact:false}).waitFor();
   assert(await page.isHidden('#login'));

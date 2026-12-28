@@ -5,6 +5,20 @@ const localZone = new Intl.DateTimeFormat('en', {
   timeZone: 'Europe/Berlin', timeZoneName: 'longOffset'
 });
 
+export function displayDate(date) {
+  return date.split('-').reverse().join('.');
+}
+
+function validDate(date) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+}
+
+export function parseDate(value) {
+  const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(value) || /^(\d{2})(\d{2})(\d{4})$/.exec(value);
+  const date = match ? [match[3], match[2].padStart(2, '0'), match[1].padStart(2, '0')].join('-') : value;
+  return validDate(date) && !date.startsWith('0') ? date : '';
+}
+
 // A date without a published time must not imply a midnight show.
 function startDate({ date, time }) {
   if (!time) return date;
@@ -29,8 +43,7 @@ export function sortedDates(events) {
       error.field = 'city';
       throw error;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
-        new Date(date).toISOString().slice(0, 10) !== date ||
+    if (!validDate(date) ||
         (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) ||
         !name || !performers?.replace(/[,\s]/g, '')) {
       throw Error('Bitte Datum, Uhrzeit, Titel, Mitwirkende und Ort prüfen.');
